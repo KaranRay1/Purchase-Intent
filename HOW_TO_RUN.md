@@ -13,6 +13,22 @@ You don't need it for anything in sections 1 to 4.
 - direct monthly files (no login): `https://data.rees46.com/datasets/marketplace/2019-Oct.csv.gz` …
   `2020-Apr.csv.gz`
 
+## Quick start (one command)
+
+Install **Python 3.12** from <https://www.python.org> if you don't have it, unzip, open a
+terminal in this folder and run:
+
+| | macOS / Linux | Windows |
+|---|---|---|
+| Dashboard with all results and live predictions | `bash start.sh` | `start.bat` |
+| Test suite | `bash start.sh test` | `start.bat test` |
+| Whole pipeline on generated data | `bash start.sh synthetic` | `start.bat synthetic` |
+| Download one real month (October 2019) | `bash start.sh data` | `start.bat data` |
+
+The first run creates `.venv` and installs the packages (5–10 minutes, internet needed);
+later runs start at once. The dashboard opens at <http://localhost:8501>. The sections below
+do the same steps by hand.
+
 | You want to… | Needs the dataset? | Time |
 |---|---|---|
 | 1. Open the dashboard with all our results and live predictions | No | 5 min |
