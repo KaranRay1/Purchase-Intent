@@ -21,6 +21,7 @@ terminal in this folder and run:
 | | macOS / Linux | Windows |
 |---|---|---|
 | Dashboard with all results and live predictions | `bash start.sh` | `start.bat` |
+| Live store website + API (<http://localhost:8000>) | `bash start.sh store` | `start.bat store` |
 | Test suite | `bash start.sh test` | `start.bat test` |
 | Whole pipeline on generated data | `bash start.sh synthetic` | `start.bat synthetic` |
 | Download one real month (October 2019) | `bash start.sh data` | `start.bat data` |

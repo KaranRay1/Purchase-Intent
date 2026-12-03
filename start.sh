@@ -5,6 +5,7 @@
 #   bash start.sh test        run the test suite
 #   bash start.sh synthetic   run the whole pipeline on generated data (a few minutes)
 #   bash start.sh data        download one month of the real REES46 data (~1.7 GB download)
+#   bash start.sh store       open the live store website + API at http://localhost:8000
 #
 # The first run creates .venv and installs requirements.txt (about 5-10 minutes, ~2 GB).
 # Later runs start straight away. Needs Python 3.10-3.13 (3.12 recommended).
@@ -54,6 +55,9 @@ case "${1:-dashboard}" in
     PYTHON="$PY" exec bash scripts/try_synthetic.sh ;;
   data)
     exec "$PY" scripts/00_download_data.py --mode dev ;;
+  store)
+    echo "Opening the live store at http://localhost:8000  (live operations: /live, API docs: /docs; Ctrl+C to stop)"
+    exec "$PY" -m uvicorn src.api.app:app --port 8000 ;;
   *)
-    echo "Usage: bash start.sh [dashboard|test|synthetic|data]"; exit 2 ;;
+    echo "Usage: bash start.sh [dashboard|test|synthetic|data|store]"; exit 2 ;;
 esac

@@ -12,6 +12,10 @@ regression, random forest, LightGBM, MLP, TabNet and a GRU over the raw event se
 
 The study is packaged as a product, the **Purchase Intent Engine**:
 
+- a **live store website** (`bash start.sh store` → <http://localhost:8000>): a shop built on the
+  200,000 REES46 products where every visit is scored after 3, 5 and 10 clicks and the shop reacts,
+  with real REES46 test-period visits replayed in the background and a live operations page
+  ([docs/live_store.md](docs/live_store.md));
 - a dashboard with shop analytics, the two teams' models, live scoring, a campaign planner and monitoring;
 - a REST API (`POST /score`, batch scoring, feedback, API keys, Prometheus metrics) and a Docker image;
 - an MLOps layer: MLflow tracking and model registry, prediction logging, live drift and accuracy
@@ -477,6 +481,19 @@ API on <http://localhost:8000>, dashboard on <http://localhost:8501>. Add the ML
 docker compose --profile mlops up --build
 ```
 
+## Live store
+
+```bash
+bash start.sh store          # http://localhost:8000 (store) · /live (live operations) · /docs (API)
+```
+
+A shop website on the REES46 catalogue. Product views and add-to-baskets are sent to the engine,
+which scores the visit at 3, 5 and 10 clicks with the registered champion. The shop then shows a
+checkout prompt, a delivery nudge or ideas, depending on the intent. Orders and abandoned visits
+are fed back as outcomes. Real April 2020 test-period visits are replayed in the background with
+their real timing and outcomes (`scripts/live_build_replay.py`), so the live accuracy is measured
+continuously. Details: [docs/live_store.md](docs/live_store.md).
+
 ## MLOps
 
 Details in [docs/mlops.md](docs/mlops.md). The loop, from the project root:
@@ -557,5 +574,6 @@ tests and a Docker build on every push (`.github/workflows/ci.yml`).
 - [docs/research_blueprint.md](docs/research_blueprint.md): research questions, hypotheses, models, leakage rules, evaluation.
 - [docs/proposals_analysis.md](docs/proposals_analysis.md): how the two individual proposals were merged.
 - [docs/literature_review.md](docs/literature_review.md): literature review (in progress).
+- [docs/live_store.md](docs/live_store.md): the live store website: data sources, scoring, replay, live operations.
 - [docs/mlops.md](docs/mlops.md): the production layer: registry, MLflow, monitoring, retraining, deployment.
 - [docs/archive/blueprint_with_mlops.md](docs/archive/blueprint_with_mlops.md): the original MLOps blueprint (now built: see docs/mlops.md).

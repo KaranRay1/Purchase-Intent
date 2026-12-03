@@ -1,6 +1,6 @@
 # Purchase Intent Engine.
 #
-#   docker compose up --build                     REST API on :8000 (docs at /docs) + dashboard on :8501
+#   docker compose up --build                     live store + REST API on :8000 (docs at /docs) + dashboard on :8501
 #   docker compose --profile mlops up --build     + MLflow :5000, Prometheus :9090, Grafana :3000, hourly monitor
 #
 # Needs trained runs in ./results (scripts 01-03) or the demo bundle in results/demo.

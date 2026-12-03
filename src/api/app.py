@@ -23,6 +23,10 @@ Endpoints:
 * ``GET  /metrics``          Prometheus metrics (traffic, latency, scores, serving version)
 * ``POST /admin/reload``     reload config, models and the registry (after a promotion)
 
+The same server also hosts the **live store** (``src/live``): the shop website at ``/``, the live
+operations page at ``/live``, and the replay of REES46 test-period visits in the background
+(``PIE_REPLAY=0`` turns the replay off, ``PIE_LIVE=0`` the whole store).
+
 The study models are the primary-seed runs saved by ``scripts/03_run_experiments.py``; the
 champion is whatever ``src.mlops.registry`` names (see ``scripts/mlops.py``). Scoring uses the
 same feature code as training (``src.serving.predictor.SessionPredictor``). Every scored visit
@@ -31,15 +35,19 @@ is logged with its features (``src.mlops.prediction_log``) for drift monitoring.
 
 from __future__ import annotations
 
+import asyncio
 import os
 import time
 import uuid
+from contextlib import asynccontextmanager
 from datetime import datetime
 from functools import lru_cache
+from pathlib import Path
 from typing import Any, Literal
 
 import polars as pl
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from src.config import load_config
@@ -227,7 +235,7 @@ def _pick(k: int, model: str | None) -> tuple[SessionPredictor, str, int | None]
     return p, model, None
 
 
-def _log(p: SessionPredictor, events: pl.DataFrame, out: ScoreResponse) -> None:
+def _log(p: SessionPredictor, events: pl.DataFrame, out: ScoreResponse, source: str = "api") -> None:
     prom.score(out.k, out.model, out.score, out.buyer)
     log = prediction_log()
     if log is None:
@@ -238,12 +246,13 @@ def _log(p: SessionPredictor, events: pl.DataFrame, out: ScoreResponse) -> None:
         feats = {n: (v if isinstance(v, (int, float, str)) or v is None else str(v)) for n, v in f.items() if n in keep}
     except Exception:                                   # logging must never fail a request
         feats = {}
-    log.prediction({"request_id": out.request_id, "k": out.k, "model": out.model, "run_id": out.run_id,
+    log.prediction({"request_id": out.request_id, "source": source, "k": out.k, "model": out.model, "run_id": out.run_id,
                     "model_version": out.model_version, "score": out.score, "probability": out.probability,
                     "buyer": out.buyer, "latency_ms": out.latency_ms, "features": feats})
 
 
-def _score_one(k: int, model: str | None, events_in: list[Event], explain: bool = False) -> ScoreResponse:
+def _score_one(k: int, model: str | None, events_in: list[Event], explain: bool = False,
+               source: str = "api") -> ScoreResponse:
     p, name, version = _pick(k, model)
     if len(events_in) < k:
         raise HTTPException(422, f"Need at least K={k} events, got {len(events_in)}.")
@@ -258,8 +267,68 @@ def _score_one(k: int, model: str | None, events_in: list[Event], explain: bool 
         c = p.contributions(events)
         out.explanation = None if c is None else c.to_dicts()
     out.latency_ms = round((time.perf_counter() - start) * 1000, 3)
-    _log(p, events, out)
+    _log(p, events, out, source)
     return out
+
+
+# --------------------------------------------------------------------------- live store
+def _live_score(k: int, events: list[dict[str, Any]], source: str) -> dict[str, Any] | None:
+    """Score a live visit at K with the champion (None when no model serves this K)."""
+    if k not in available_ks(config()):
+        return None
+    try:
+        return _score_one(k, None, [Event(**e) for e in events], source=source).model_dump()
+    except HTTPException:
+        return None
+
+
+def _live_feedback(request_id: str, purchased: bool) -> None:
+    log = prediction_log()
+    if log is not None:
+        log.feedback(request_id, purchased)
+        prom.feedback(purchased)
+
+
+@lru_cache(maxsize=1)
+def live():
+    """The store: catalogue, visit tracker and replay for the served data mode."""
+    from src.live.catalog import Catalogue
+    from src.live.replay import Replayer
+    from src.live.tracker import VisitTracker
+    from src.live.web import LiveContext
+
+    cfg = config()
+    lc = cfg.get("live") or {}
+    ks = tuple(k for k in lc.get("ks", (3, 5, 10)) if k in available_ks(cfg)) or tuple(available_ks(cfg))
+    tracker = VisitTracker(_live_score, _live_feedback, ks=ks, timeout_sec=60 * float(lc.get("visit_timeout_min", 30)),
+                           max_events=int(lc.get("max_events_per_visit", 200)))
+    return LiveContext(cfg=cfg, catalogue=Catalogue.from_config(cfg), tracker=tracker,
+                       replayer=Replayer.from_config(cfg, tracker),
+                       dashboard_url=os.environ.get("PIE_DASHBOARD_URL", "http://localhost:8501"))
+
+
+async def _sweep_forever(tracker, every: float = 30.0) -> None:
+    while True:
+        await asyncio.sleep(every)
+        await asyncio.to_thread(tracker.sweep)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    tasks: list[asyncio.Task] = []
+    if os.environ.get("PIE_LIVE", "1") != "0":
+        try:
+            ctx = await asyncio.to_thread(live)
+        except Exception as exc:                          # the API must start even without a store
+            print(f"live store not started: {exc}")
+            ctx = None
+        if ctx is not None:
+            tasks.append(asyncio.create_task(_sweep_forever(ctx.tracker)))
+            if ctx.replayer is not None and os.environ.get("PIE_REPLAY", "1") != "0":
+                tasks.append(asyncio.create_task(ctx.replayer.run()))
+    yield
+    for t in tasks:
+        t.cancel()
 
 
 # --------------------------------------------------------------------------- app
@@ -267,6 +336,7 @@ app = FastAPI(
     title="Purchase Intent Engine",
     version=VERSION,
     summary="Scores an online-shop visit from its first clicks: purchase probability, intent level and next action.",
+    lifespan=lifespan,
 )
 
 
@@ -355,3 +425,10 @@ def feedback(fb: Feedback) -> dict[str, Any]:
 def admin_reload() -> dict[str, Any]:
     reload()
     return health()
+
+
+# --------------------------------------------------------------------------- website
+from src.live.web import router as _store_router  # noqa: E402
+
+app.mount("/static", StaticFiles(directory=str(Path(__file__).resolve().parents[1] / "live" / "static")), name="static")
+app.include_router(_store_router(lambda: live()))

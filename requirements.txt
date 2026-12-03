@@ -57,3 +57,5 @@ optuna>=4.0,<6
 # MLOps (src/mlops, scripts/mlops.py): experiment tracking + model registry, API metrics
 mlflow>=3.1,<4
 prometheus-client>=0.20
+# Live store website (src/live): server-rendered pages
+jinja2>=3.1

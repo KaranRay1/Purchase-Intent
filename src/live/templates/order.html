@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block page %}order{% endblock %}
+{% block content %}
+<section class="order">
+  <h1>Thank you: order {{ order.id }}</h1>
+  <p>{{ order.cart | sum(attribute='qty') }} item(s), {{ order.cart_value | money }}. This was a demo order: no payment, no delivery.</p>
+  {% if order.score %}
+  <div class="order-model">
+    <h3>What the model predicted for this visit</h3>
+    <p>After {{ order.clicks }} clicks it scored the visit <b>{{ order.score.intent }}</b> intent
+    {% if order.score.probability is not none %}({{ '%.0f' | format(100 * order.score.probability) }}% purchase probability){% endif %}
+    with {{ order.score.model }} v{{ order.score.model_version or '–' }}. Your order has been sent back as the outcome, so the live accuracy on the monitoring page now includes your visit.</p>
+  </div>
+  {% else %}
+  <p class="card-meta">The visit was not scored: it had fewer than 3 clicks before the order.</p>
+  {% endif %}
+  <a class="btn" href="/">Start a new visit</a>
+</section>
+{% endblock %}

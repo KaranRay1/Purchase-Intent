@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block page %}live{% endblock %}
+{% block content %}
+<div class="live-head">
+  <div>
+    <h1><span class="pulse"></span> Live operations</h1>
+    <p class="card-meta">Every visit is scored by the registered champion after {{ ks | join(', ') }} clicks. <b>Web</b> = people using this store now. <b>Replay</b> = real REES46 visits from the April 2020 test period, streamed back as background shoppers with their real timing and outcomes.</p>
+  </div>
+  <div class="live-links"><a class="btn btn-ghost" href="{{ dashboard_url }}/mlops" target="_blank" rel="noopener">MLOps monitor</a><a class="btn btn-ghost" href="/docs" target="_blank">API</a></div>
+</div>
+
+<div class="kpis">
+  <div class="kpi"><span>Active visits</span><b id="k-active">–</b><small id="k-active-sub"></small></div>
+  <div class="kpi"><span>Visits scored</span><b id="k-scored">–</b><small id="k-scored-sub"></small></div>
+  <div class="kpi"><span>Flagged as likely buyers</span><b id="k-flagged">–</b><small id="k-flagged-sub"></small></div>
+  <div class="kpi"><span>Orders</span><b id="k-orders">–</b><small id="k-orders-sub"></small></div>
+</div>
+
+<div class="live-grid">
+  <section class="panel">
+    <h2>Do high-intent visits really buy more?</h2>
+    <p class="card-meta">Ended visits, grouped by the intent the model gave at their last scoring point, and the share that went on to order.</p>
+    <div id="conv"></div>
+    <h2 class="mt">Scored per minute</h2>
+    <canvas id="rate" height="120"></canvas>
+    <p class="card-meta" id="replay-status"></p>
+  </section>
+  <section class="panel">
+    <h2>Live feed</h2>
+    <div class="feed-head"><span>Time</span><span>Visit</span><span>Clicks</span><span>Last product</span><span>Verdict</span></div>
+    <div id="feed" class="feed"></div>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/live.js" defer></script>{% endblock %}

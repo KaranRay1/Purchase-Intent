@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block page %}home{% endblock %}
+{% block content %}
+<section class="hero">
+  <div>
+    <h1>Everything from phones to sofas.</h1>
+    <p>Browse like a real shopper. After your 3rd, 5th and 10th click the purchase-intent engine scores your visit, and the store reacts: a delivery nudge when you are warming up, a clear path to checkout when you are ready, ideas when you are just looking.</p>
+    <div class="hero-actions"><a class="btn" href="/c/{{ departments[0].key }}">Start shopping</a><a class="btn btn-ghost" href="/live">Watch live visits</a></div>
+  </div>
+  <div class="hero-depts">
+    {% for d in departments[:8] %}
+    <a class="hero-dept" href="/c/{{ d.key }}" style="--c: {{ colour(d.key) }}"><b>{{ d.label }}</b><span>{{ '{:,}'.format(d.n) }} products</span></a>
+    {% endfor %}
+  </div>
+</section>
+<h2>Most viewed right now</h2>
+<div class="grid">{% for p in popular %}{{ card(p) }}{% endfor %}</div>
+{% for s in shelves %}
+<h2><a href="/c/{{ s.dept.key }}">{{ s.dept.label }}</a></h2>
+<div class="grid">{% for p in s["items"] %}{{ card(p) }}{% endfor %}</div>
+{% endfor %}
+{% endblock %}

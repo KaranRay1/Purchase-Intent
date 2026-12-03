@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block page %}product{% endblock %}
+{% block body_attrs %}data-product-id="{{ p.product_id }}"{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="/">Home</a> › <a href="/c/{{ p.department }}">{{ dept_label(p.department) }}</a> › <a href="/c/{{ p.department }}?cat={{ p.category_code }}">{{ p.category_code | leaf }}</a></div>
+<section class="product">
+  {{ pic(p, "lg") }}
+  <div class="product-info">
+    <h1>{{ p.name }}</h1>
+    <div class="product-sub">{{ p.brand | title }} · {{ p.category_code.replace('.', ' › ') }} · item #{{ p.product_id }}</div>
+    <div class="product-price">{{ p.price | money }}</div>
+    <button class="btn btn-big" data-add-to-cart="{{ p.product_id }}">Add to basket</button>
+    <ul class="product-facts">
+      <li><b>{{ '{:,}'.format(p.views) }}</b> views and <b>{{ '{:,}'.format(p.purchases) }}</b> orders in the REES46 data (Oct 2019 – Apr 2020)</li>
+      {% if p.views %}<li>{{ '%.1f' | format(100 * p.purchases / p.views) }}% of views ended in an order</li>{% endif %}
+    </ul>
+  </div>
+</section>
+{% if similar %}
+<h2>Similar {{ p.category_code | leaf | lower }} at a similar price</h2>
+<div class="grid">{% for s in similar %}{{ card(s) }}{% endfor %}</div>
+{% endif %}
+{% endblock %}

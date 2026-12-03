@@ -375,3 +375,18 @@ mlops:
     val_fraction: 0.15                 # newest share of the training data used for early stopping and the threshold
     min_gain: 0.0                      # promote when PR-AUC gain >= min_gain ...
     max_loss: 0.005                    # ... and the 95 % CI lower bound of the gain > -max_loss (non-inferior)
+
+# -----------------------------------------------------------------------------
+# Live store (src/live): the website served by the API at http://localhost:8000/
+# Real visitors and replayed REES46 test-period visits are scored as they click.
+# -----------------------------------------------------------------------------
+live:
+  ks: [3, 5, 10]                 # score a visit when it reaches each of these clicks (models must exist)
+  visit_timeout_min: 30          # a visit with no click for this long ends (no purchase -> feedback "no")
+  max_events_per_visit: 200      # ignore clicks beyond this (abuse guard)
+  catalogue_min_views: 2         # products shown in the store: known category and at least this many views
+  replay:
+    enabled: true                # stream results/demo/<mode>/replay_sessions.parquet (scripts/live_build_replay.py)
+    sessions_per_minute: 12      # new replayed visits per minute
+    speed: 6                     # clicks arrive this many times faster than in the data ...
+    max_gap_sec: 20              # ... and never more than this many seconds apart (the model still sees the real gaps)

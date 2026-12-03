@@ -5,6 +5,7 @@ REM   start.bat             set up (first run only) and open the dashboard
 REM   start.bat test        run the test suite
 REM   start.bat synthetic   run the whole pipeline on generated data (a few minutes)
 REM   start.bat data        download one month of the real REES46 data (~1.7 GB download)
+REM   start.bat store       open the live store website + API at http://localhost:8000
 REM
 REM The first run creates .venv and installs requirements.txt (about 5-10 minutes, ~2 GB).
 REM Needs Python 3.10-3.13 from python.org (3.12 recommended; the "py" launcher is used).
@@ -50,8 +51,11 @@ if /i "%CMD%"=="dashboard" (
   echo Done. Result tables: results\synthetic_try\tables\ ^(synthetic data, so the numbers are not meaningful^).
 ) else if /i "%CMD%"=="data" (
   "%PY%" scripts\00_download_data.py --mode dev
+) else if /i "%CMD%"=="store" (
+  echo Opening the live store at http://localhost:8000  ^(live operations: /live, API docs: /docs; Ctrl+C to stop^)
+  "%PY%" -m uvicorn src.api.app:app --port 8000
 ) else (
-  echo Usage: start.bat [dashboard^|test^|synthetic^|data]
+  echo Usage: start.bat [dashboard^|test^|synthetic^|data^|store]
   exit /b 2
 )
 endlocal

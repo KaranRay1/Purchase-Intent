@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block page %}cart{% endblock %}
+{% block content %}
+<h1>Your basket</h1>
+{% if visit.cart %}
+<div class="basket">
+  <table class="basket-table">
+    <thead><tr><th>Item</th><th>Qty</th><th>Price</th><th></th></tr></thead>
+    <tbody>
+    {% for it in visit.cart %}
+      <tr><td><a href="/p/{{ it.product_id }}">{{ it.name }}</a><div class="card-meta">#{{ it.product_id }}</div></td>
+          <td>{{ it.qty }}</td><td>{{ (it.price * it.qty) | money }}</td>
+          <td><button class="link" data-remove="{{ it.product_id }}">Remove</button></td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <div class="basket-side">
+    <div class="basket-total"><span>Total</span><b>{{ visit.cart_value | money }}</b></div>
+    <button class="btn btn-big" id="checkout">Place demo order</button>
+    <p class="card-meta">No payment is taken. Placing the order records a purchase for this visit, which is reported back to the model as the outcome of its predictions.</p>
+  </div>
+</div>
+{% else %}
+<p class="empty">Your basket is empty. <a href="/">Keep shopping</a>.</p>
+{% endif %}
+{% endblock %}

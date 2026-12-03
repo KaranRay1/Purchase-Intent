@@ -1,0 +1,21 @@
+{% macro pic(p, size="md") -%}
+{%- set c = colour(p.department) -%}
+<div class="pic pic-{{ size }}" style="--c: {{ c }}" aria-hidden="true">
+  <span class="pic-letter">{{ (p.category_code | leaf)[:1] }}</span>
+  <span class="pic-cat">{{ p.category_code | leaf }}</span>
+</div>
+{%- endmacro %}
+
+{% macro card(p) -%}
+<article class="card">
+  <a href="/p/{{ p.product_id }}" class="card-link">
+    {{ pic(p) }}
+    <div class="card-body">
+      <div class="card-name">{{ p.name }}</div>
+      <div class="card-meta">{{ p.category_code | leaf }} · #{{ p.product_id }}</div>
+      <div class="card-price">{{ p.price | money }}</div>
+    </div>
+  </a>
+  <button class="btn btn-small" data-add-to-cart="{{ p.product_id }}">Add to basket</button>
+</article>
+{%- endmacro %}

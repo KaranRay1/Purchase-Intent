@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block page %}listing{% endblock %}
+{% block content %}
+<div class="crumbs"><a href="/">Home</a>{% if department %} › <a href="/c/{{ department }}">{{ dept_label(department) }}</a>{% endif %}{% if cat %} › {{ cat | leaf }}{% endif %}{% if q %} › “{{ q }}”{% endif %}</div>
+<div class="listing">
+  {% if categories %}
+  <aside class="filters">
+    <h3>Category</h3>
+    <a class="{{ 'on' if not cat }}" href="/c/{{ department }}">All</a>
+    {% for c in categories %}<a class="{{ 'on' if cat == c.key }}" href="/c/{{ department }}?cat={{ c.key }}">{{ c.label }} <small>{{ '{:,}'.format(c.n) }}</small></a>{% endfor %}
+    {% if brands %}<h3>Brand</h3>
+    {% for b in brands %}<a class="{{ 'on' if brand == b }}" href="/c/{{ department }}?{% if cat %}cat={{ cat }}&{% endif %}brand={{ b }}">{{ b | title }}</a>{% endfor %}{% endif %}
+  </aside>
+  {% endif %}
+  <section class="results">
+    <div class="results-head">
+      <h1>{{ title }}</h1>
+      <form method="get" class="sort">
+        {% if q %}<input type="hidden" name="q" value="{{ q }}">{% endif %}
+        {% if cat %}<input type="hidden" name="cat" value="{{ cat }}">{% endif %}
+        {% if brand %}<input type="hidden" name="brand" value="{{ brand }}">{% endif %}
+        <span>{{ '{:,}'.format(res.total) }} products</span>
+        <select name="sort" onchange="this.form.submit()" aria-label="Sort">
+          {% for k, l in [("popular", "Most viewed"), ("bestsellers", "Best sellers"), ("price_asc", "Price: low to high"), ("price_desc", "Price: high to low")] %}
+          <option value="{{ k }}" {{ 'selected' if sort == k }}>{{ l }}</option>{% endfor %}
+        </select>
+      </form>
+    </div>
+    {% if res["items"] %}
+    <div class="grid">{% for p in res["items"] %}{{ card(p) }}{% endfor %}</div>
+    {% else %}<p class="empty">Nothing found. Try another word.</p>{% endif %}
+    {% if res.pages > 1 %}
+    <nav class="pager">
+      {% set base = request.url.remove_query_params("page_no") %}
+      {% if res.page > 1 %}<a href="{{ base.include_query_params(page_no=res.page - 1) }}">← Previous</a>{% endif %}
+      <span>Page {{ res.page }} of {{ '{:,}'.format(res.pages) }}</span>
+      {% if res.page < res.pages %}<a href="{{ base.include_query_params(page_no=res.page + 1) }}">Next →</a>{% endif %}
+    </nav>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

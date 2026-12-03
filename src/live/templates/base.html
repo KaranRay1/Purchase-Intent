@@ -1,0 +1,49 @@
+{% from "macros.html" import pic, card %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }} · Purchase Intent Store</title>
+  <link rel="stylesheet" href="/static/store.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='14' fill='%232a78d6'/><circle cx='16' cy='16' r='6' fill='white'/></svg>">
+</head>
+<body data-page="{% block page %}other{% endblock %}" {% block body_attrs %}{% endblock %}>
+  <div class="demo-bar">Demo store for an MSc research project: products and prices come from the public REES46 dataset. No payment is taken and nothing is shipped.</div>
+  <header class="top">
+    <a class="logo" href="/"><span class="logo-dot"></span>Purchase Intent <b>Store</b></a>
+    <form class="search" action="/search" method="get" role="search">
+      <input type="search" name="q" placeholder="Search 200,000 products: samsung tv, sofa, headphones…" value="{{ q or '' }}" aria-label="Search products">
+      <button class="btn">Search</button>
+    </form>
+    <nav class="top-links">
+      <a href="/live" class="live-link"><span class="pulse"></span>Live</a>
+      <a href="/cart" class="cart-link">Basket <span class="badge" id="cart-count">{{ cart_count }}</span></a>
+    </nav>
+  </header>
+  <nav class="depts" aria-label="Departments">
+    {% for d in departments %}<a href="/c/{{ d.key }}">{{ d.label }}</a>{% endfor %}
+  </nav>
+  <div id="nudge" class="nudge" hidden></div>
+  <main class="wrap">{% block content %}{% endblock %}</main>
+  <footer class="foot">
+    <div>Purchase Intent Store · a live demo of the engine from <i>Real-Time Session-Based E-Commerce Purchase Intention Prediction</i> (Karan Ray, Merve Kara · NCI).</div>
+    <div class="foot-links"><a href="/live">Live operations</a> · <a href="{{ dashboard_url }}" target="_blank" rel="noopener">Analytics dashboard</a> · <a href="/docs">API</a> · Cookie: one functional visit id, no tracking across sites.</div>
+  </footer>
+
+  <aside id="xray" class="xray" aria-live="polite">
+    <button class="xray-toggle" id="xray-toggle" aria-expanded="false">What the model sees</button>
+    <div class="xray-body" id="xray-body" hidden>
+      <div class="xray-row"><span>Clicks this visit</span><b id="xr-clicks">0</b></div>
+      <div class="xray-steps" id="xr-steps"></div>
+      <div class="xray-row"><span>Purchase probability</span><b id="xr-prob">–</b></div>
+      <div class="xray-row"><span>Intent</span><b id="xr-intent">not scored yet</b></div>
+      <div class="xray-action" id="xr-action">The visit is scored after 3, 5 and 10 clicks (product views and add-to-baskets).</div>
+      <div class="xray-meta" id="xr-meta"></div>
+    </div>
+  </aside>
+  <div id="toast" class="toast" hidden></div>
+  <script src="/static/store.js" defer></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>
