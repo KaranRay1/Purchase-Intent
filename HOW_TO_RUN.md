@@ -36,6 +36,7 @@ do the same steps by hand.
 | 3. Run the whole pipeline end to end on generated data | No | 1 min |
 | 4. Open the notebooks | No | – |
 | 5. Reproduce the real results | Yes | ~5 h |
+| 6. Try the MLOps loop (registry, monitoring, drift) | No | 2 min |
 
 ---
 
@@ -135,14 +136,31 @@ script by hand, with `--mode synthetic`.
    enough. `scripts/run_full_scale.sh` repeats the main study on 100 % of sessions
    (~32 GB peak memory).
 
+## 6. MLOps loop (optional)
+
+The production layer (model registry, prediction logging, drift and accuracy monitoring,
+retraining) is described in `docs/mlops.md`. Without the dataset you can try everything except
+retraining:
+
+```bash
+.venv/bin/python scripts/mlops.py status                      # the registered champion per K
+.venv/bin/python scripts/mlops.py simulate --k 5 --n 300      # send visits through the API
+.venv/bin/python scripts/mlops.py monitor --k 5               # drift + live accuracy report
+```
+
+Without the dataset the simulator generates synthetic visits, which do not look like REES46, so
+the monitor reports drift: that is the check working. The dashboard's **Engine → MLOps** page
+shows the same. With Docker, `docker compose --profile mlops up --build` also starts MLflow
+(:5000), Prometheus (:9090) and Grafana (:3000).
+
 ---
 
 ## Where things are
 
 | Folder | What it holds |
 |---|---|
-| `src/` | the library: data, features, models, evaluation, serving, LLM/RAG |
-| `scripts/` | the numbered pipeline steps 01 to 20 |
+| `src/` | the library: data, features, models, evaluation, serving, LLM/RAG, MLOps |
+| `scripts/` | the numbered pipeline steps 01 to 25, and `mlops.py` |
 | `app/` | the Streamlit dashboard |
 | `results/tables/`, `results/figures/` | every result in the report (`*_full` = REES46 run) |
 | `results/full100/` | the 100 % full-data validation |

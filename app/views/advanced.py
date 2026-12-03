@@ -1,4 +1,4 @@
-"""Advanced machine learning: Transformer, tuning, stacking, embeddings, user history, segments, conformal prediction, drift."""
+"""Advanced machine learning: Transformer, tuning, stacking, embeddings, user history, segments, conformal prediction, drift, LLM scorers."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import ui
 s, K = ui.store(), ui.k()
 ink, pal = ui.INK[ui.theme()], ui.SERIES[ui.theme()]
 ui.page_header("Advanced ML",
-               "Eight extensions beyond the main study, each tested on the same test weeks with paired "
+               "Nine extensions beyond the main study, each tested on the same test weeks with paired "
                "bootstrap tests: does it really help, and by how much?", rq="Models")
 
 POLICY = {"frozen": "Frozen (Oct–Dec)", "expanding": "Retrain on all past", "window_3": "Retrain on last 3 months",
@@ -51,7 +51,7 @@ def verdict(sig: bool, diff: float) -> str:
 st.caption(f":material/tune: Showing results **after {K} clicks**. Change the decision point (3, 5 or 10 clicks) "
            "in the sidebar; tuning and drift were run at 5 clicks only.")
 tabs = st.tabs(["Transformer vs GRU", "Tuning (Optuna)", "Stacked ensembles", "Embeddings", "User history",
-                "Segments & fairness", "Conformal prediction", "Drift & retraining"])
+                "Segments & fairness", "Conformal prediction", "Drift & retraining", "LLM scorers"])
 
 # --------------------------------------------------------------------------- transformer
 with tabs[0]:
@@ -383,3 +383,73 @@ with tabs[7]:
                                   pl.col("p_holm").map_elements(lambda p: ptxt(p).lstrip("= "), return_dtype=pl.String).alias("Holm p"),
                                   pl.col("significant").alias("Significant")),
                          hide_index=True, width="stretch")
+
+# --------------------------------------------------------------------------- LLM scorers
+with tabs[8]:
+    lt, ltt, info = s.csv("llm_scoring"), s.csv("llm_scoring_tests"), s.json("llm_scoring_summary") or {}
+    if lt is None:
+        ui.missing("LLM scoring results", "25_llm_scoring.py")
+    else:
+        lk = info.get("k", 5)
+        if K != lk:
+            st.info(f"LLM scoring was run after {lk} clicks only; showing those results.", icon=":material/info:")
+        st.markdown(
+            "Can a **general-purpose large language model** predict a purchase with no training? Each visit's first "
+            f"{lk} clicks are written as text and a local LLM (via Ollama) is asked *will this visit end with a "
+            "purchase?* Its score is the probability it gives to **yes**. *Zero-shot* sees only the question; "
+            f"*few-shot* also sees {info.get('shots', 4)} solved visits from the training weeks. All models are scored "
+            f"on the same **{info.get('n_test', lt['n'][0]):,} random test visits** "
+            f"(buyer rate {info.get('test_buyer_rate', lt['base_rate'][0]):.1%}).")
+        llm = lt.filter(pl.col("family") == "LLM").sort("pr_auc", descending=True)
+        gru = lt.filter(pl.col("model") == "gru")
+        c1, c2, c3 = st.columns(3)
+        if llm.height:
+            b = llm.row(0, named=True)
+            c1.metric("Best LLM, PR-AUC", f"{b['pr_auc']:.4f}", f"{b['model']} · {b['pr_auc_lift']:.1f}× random",
+                      delta_color="off", delta_arrow="off")
+            if b.get("latency_p95_ms") is not None:
+                c3.metric("LLM latency (p95)", f"{b['latency_p95_ms']:,.0f} ms", "one visit, local GPU",
+                          delta_color="off", delta_arrow="off")
+        if gru.height:
+            g = gru.row(0, named=True)
+            c2.metric("GRU engine, PR-AUC", f"{g['pr_auc']:.4f}", f"same visits · {g['pr_auc_lift']:.1f}× random",
+                      delta_color="off", delta_arrow="off")
+        fam_col = {"ML": pal[0], "DL": pal[1], "LLM": pal[2], "baseline": ink["muted"]}
+        d = lt.sort("pr_auc")
+        names = [f"{ui.label(m) if f != 'LLM' else m}   {v:.3f}" for m, f, v in zip(d["model"], d["family"], d["pr_auc"])]
+        fig = go.Figure(go.Bar(
+            y=names, x=d["pr_auc"], orientation="h",
+            marker=dict(color=[fam_col.get(f, ink["muted"]) for f in d["family"]], cornerradius=4),
+            error_x=dict(type="data", symmetric=False, array=(d["pr_auc_upper"] - d["pr_auc"]).to_list(),
+                         arrayminus=(d["pr_auc"] - d["pr_auc_lower"]).to_list(), color=ink["muted"], thickness=1.5, width=5),
+            customdata=d["family"], hovertemplate="%{y} (%{customdata})<br>PR-AUC %{x:.4f}<extra></extra>"))
+        ui.style(fig, height=70 + 34 * d.height, legend=False, left=240)
+        fig.add_vline(x=float(lt["base_rate"][0]), line_dash="dot", line_color=ink["muted"],
+                      annotation_text="random", annotation_position="top")
+        fig.update_xaxes(title="Test PR-AUC on the same visits (95% CI)", rangemode="tozero")
+        st.subheader("LLMs vs trained ML and DL models", anchor=False)
+        ui.show(fig, key="llm_bars")
+        st.caption("Blue = machine learning, orange = deep learning, green = LLM (no training), grey = rule baseline. "
+                   "Dotted line = the buyer rate, what a random score would get.")
+        if ltt is not None and ltt.height:
+            vs_gru = ltt.filter(pl.col("vs") == "gru")
+            for r in vs_gru.iter_rows(named=True):
+                st.markdown(f"**{r['llm']}** vs GRU: {r['diff']:+.4f} PR-AUC (95% CI {r['lower']:+.4f} to "
+                            f"{r['upper']:+.4f}, Holm p {ptxt(r['p_holm'])}) " + verdict(r["significant"], r["diff"]))
+            with st.expander("All paired tests"):
+                st.dataframe(ltt.select(pl.col("llm").alias("LLM"), pl.col("vs").map_elements(ui.label, return_dtype=pl.String).alias("vs"),
+                                        pl.col("diff").round(4).alias("PR-AUC diff"), pl.col("lower").round(4).alias("CI low"),
+                                        pl.col("upper").round(4).alias("CI high"),
+                                        pl.col("p_holm").map_elements(lambda p: ptxt(p).lstrip("= "), return_dtype=pl.String).alias("Holm p"),
+                                        pl.col("significant").alias("Significant")), hide_index=True, width="stretch")
+        with st.expander("Exact numbers"):
+            st.dataframe(lt.select(pl.col("model").alias("Model"), pl.col("family").alias("Family"),
+                                   pl.col("pr_auc").round(4).alias("PR-AUC"), pl.col("pr_auc_lift").round(2).alias("Lift"),
+                                   pl.col("roc_auc").round(4).alias("ROC-AUC"), pl.col("f1").round(4).alias("F1"),
+                                   pl.col("latency_p95_ms").round(3).alias("p95 latency (ms)")),
+                         hide_index=True, width="stretch")
+            st.caption(info.get("note", ""))
+        if info.get("example_visit"):
+            with st.expander("What the LLM reads: one test visit"):
+                st.code(info["example_visit"], language=None)
+                st.caption("System prompt: " + info.get("system_prompt", ""))

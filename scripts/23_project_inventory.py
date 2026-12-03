@@ -192,6 +192,9 @@ heavy-tailed features ({", ".join(pp["log1p_features"])}).</p>
          "PyTorch", esc(params(m["gru"])), "Karan"],
         ["DL ext.", NAMES["transformer"], "self-attention encoder over the clicks (Vaswani et al. 2017), step 16",
          "PyTorch", esc(params(m["transformer"])), "Karan"],
+        ["LLM", "Llama 3.1 8B, Qwen3 14B (zero- and few-shot)", "pretrained LLM reads the K clicks as text; score = "
+         "P(answer \"yes\") from token log-probabilities; no training (step 25)", "Ollama",
+         "temperature=0, 1 output token, top-20 log-probs, 4 few-shot examples from training weeks", "Karan"],
     ]
     sec.append(f"""
 <h2>3. Models and algorithms</h2>
@@ -260,6 +263,13 @@ comparable. Shared code: <code>src/models/base.py</code> (common interface and f
     ["Tool-using agent", "function-calling loop (max 5 steps) with tools that read result tables, compare "
      "models, score sessions and value campaigns; compared with plain RAG",
      "<code>src/llm/agent.py</code>, step 20"],
+    ["LLM purchase scorers", "local LLMs predict the purchase from the visit text (zero- and few-shot), scored on a "
+     "random sample of test visits next to all trained models (paired bootstrap + Holm, latency at batch 1)",
+     "<code>src/llm/scorer.py</code>, step 25"],
+    ["MLOps layer", "model registry (champion/challenger, rollback), MLflow tracking and registered models, "
+     "prediction + feedback log, live PSI drift and PR-AUC monitoring with alerts, retraining promoted only if "
+     "not worse (paired bootstrap), Prometheus metrics, Grafana, API keys, batch scoring, image published by CI",
+     "<code>src/mlops/</code>, <code>scripts/mlops.py</code>, <code>deploy/</code>"],
 ])}
 """)
 

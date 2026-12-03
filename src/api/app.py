@@ -8,36 +8,52 @@ Interactive docs at http://localhost:8000/docs. Settings come from environment v
 
 * ``PIE_MODE``: which trained runs to serve (``full``, ``dev`` or ``synthetic``; default ``full``)
 * ``PIE_CONFIG_OVERRIDES``: extra ``key=value`` config overrides, separated by ``;``
+* ``PIE_API_KEYS``: comma-separated keys; when set, every endpoint except ``/health`` and
+  ``/metrics`` needs the header ``X-API-Key``
+* ``PIE_PREDICTION_LOG``: ``0`` turns the prediction log off (default: ``mlops.prediction_log``)
 
 Endpoints:
 
-* ``GET  /health``           liveness, mode and which K have trained models
-* ``GET  /models?k=5``       models, thresholds and the recommended model at K
-* ``POST /score``            score one visit with one model (default: the recommended one)
-* ``POST /score/all``        score one visit with every model
+* ``GET  /health``           liveness, mode, which K have trained models and the serving versions
+* ``GET  /models?k=5``       models, thresholds, the recommended model and the registered champion
+* ``POST /score``            score one visit (default: the registered champion, else the recommended model)
+* ``POST /score/all``        score one visit with every study model
+* ``POST /score/batch``      score up to 1,000 visits in one call
+* ``POST /feedback``         report whether a scored visit ended in a purchase (live accuracy)
+* ``GET  /metrics``          Prometheus metrics (traffic, latency, scores, serving version)
+* ``POST /admin/reload``     reload config, models and the registry (after a promotion)
 
-The models are the primary-seed runs saved by ``scripts/03_run_experiments.py``; scoring
-uses the same feature code as training (``src.serving.predictor.SessionPredictor``).
+The study models are the primary-seed runs saved by ``scripts/03_run_experiments.py``; the
+champion is whatever ``src.mlops.registry`` names (see ``scripts/mlops.py``). Scoring uses the
+same feature code as training (``src.serving.predictor.SessionPredictor``). Every scored visit
+is logged with its features (``src.mlops.prediction_log``) for drift monitoring.
 """
 
 from __future__ import annotations
 
 import os
 import time
+import uuid
 from datetime import datetime
 from functools import lru_cache
 from typing import Any, Literal
 
 import polars as pl
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from src.config import load_config
+from src.mlops import metrics as prom
+from src.mlops.monitor import feature_names
+from src.mlops.prediction_log import PredictionLog, log_dir
+from src.mlops.registry import Registry
+from src.mlops.settings import settings
 from src.serving.predictor import EVENT_COLUMNS, SessionPredictor, available_ks
 from src.serving.recommend import intent, recommended
 from src.serving.results import ResultStore, demo_overrides
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
+MAX_BATCH = 1000
 
 
 # --------------------------------------------------------------------------- schemas
@@ -54,7 +70,7 @@ class Event(BaseModel):
 class ScoreRequest(BaseModel):
     events: list[Event] = Field(min_length=1, description="The visit's clicks so far; the first K are used")
     k: int = Field(5, description="Clicks seen before scoring (a K with trained models)")
-    model: str | None = Field(None, description="Model name; default is the recommended model at K")
+    model: str | None = Field(None, description="Study model name; default is the registered champion at K")
     explain: bool = Field(False, description="Add LightGBM per-feature contributions (log-odds)")
 
     model_config = {"json_schema_extra": {"examples": [{
@@ -84,7 +100,31 @@ class Score(BaseModel):
 
 class ScoreResponse(Score):
     k: int
+    request_id: str | None = Field(None, description="send it back to /feedback once the visit's outcome is known")
+    model_version: int | None = Field(None, description="registry version (null for a study model picked by name)")
     explanation: list[dict[str, Any]] | None = None
+
+
+class Visit(BaseModel):
+    visit_id: str | None = Field(None, description="your own id, echoed back")
+    events: list[Event] = Field(min_length=1)
+
+
+class BatchRequest(BaseModel):
+    visits: list[Visit] = Field(min_length=1, max_length=MAX_BATCH)
+    k: int = 5
+    model: str | None = None
+
+
+class BatchItem(BaseModel):
+    visit_id: str | None = None
+    result: ScoreResponse | None = None
+    error: str | None = None
+
+
+class Feedback(BaseModel):
+    request_id: str
+    purchased: bool
 
 
 # --------------------------------------------------------------------------- state
@@ -106,6 +146,32 @@ def predictor(k: int) -> SessionPredictor:
     return SessionPredictor(config(), k)
 
 
+@lru_cache(maxsize=8)
+def champion(k: int) -> tuple[dict[str, Any], SessionPredictor] | None:
+    """The registered champion for K and a predictor holding exactly its run (None if none registered)."""
+    v = Registry(config()).champion(k)
+    if v is None:
+        return None
+    try:
+        p = SessionPredictor(config(), k, run_ids={v["model"]: v["run_id"]})
+    except FileNotFoundError:
+        return None                            # registered run not on this machine: fall back to the study models
+    prom.model_info(k, v["model"], v["version"], v["run_id"])
+    return v, p
+
+
+@lru_cache(maxsize=1)
+def prediction_log() -> PredictionLog | None:
+    flag = os.environ.get("PIE_PREDICTION_LOG")
+    on = settings(config())["prediction_log"] if flag is None else flag.lower() not in ("0", "off", "false", "no")
+    return PredictionLog(log_dir(config())) if on else None
+
+
+def reload() -> None:
+    for f in (config, predictor, champion, prediction_log):
+        getattr(f, "cache_clear", lambda: None)()          # config may be replaced (tests, simulator)
+
+
 def recommended_model(k: int) -> str | None:
     store = ResultStore(config())
     rq1 = store.csv("rq1_model_comparison")
@@ -113,6 +179,12 @@ def recommended_model(k: int) -> str | None:
         return None
     ship, _ = recommended(rq1, store.csv("rq1_pairwise_tests"), store.csv("rq4_efficiency"), k)
     return ship
+
+
+def require_key(x_api_key: str | None = Header(None, description="needed when the server sets PIE_API_KEYS")) -> None:
+    keys = {k.strip() for k in os.environ.get("PIE_API_KEYS", "").split(",") if k.strip()}
+    if keys and x_api_key not in keys:
+        raise HTTPException(401, "Missing or invalid X-API-Key header.")
 
 
 def _events_frame(events: list[Event]) -> pl.DataFrame:
@@ -141,6 +213,55 @@ def _to_score(s) -> Score:
                  intent=it.level, action=it.action, latency_ms=round(s.latency_ms, 3), run_id=s.run_id)
 
 
+def _pick(k: int, model: str | None) -> tuple[SessionPredictor, str, int | None]:
+    """Predictor, model name and registry version for a request."""
+    p = _check_k(k)
+    if model is None:
+        champ = champion(k)
+        if champ is not None:
+            v, cp = champ
+            return cp, v["model"], v["version"]
+        model = recommended_model(k) or p.models[-1]
+    if model not in p.loaded:
+        raise HTTPException(404, f"Model {model!r} not available at K={k}; available: {p.models}")
+    return p, model, None
+
+
+def _log(p: SessionPredictor, events: pl.DataFrame, out: ScoreResponse) -> None:
+    prom.score(out.k, out.model, out.score, out.buyer)
+    log = prediction_log()
+    if log is None:
+        return
+    try:
+        f = p.features(events).row(0, named=True)
+        keep = set(feature_names(p.cfg))
+        feats = {n: (v if isinstance(v, (int, float, str)) or v is None else str(v)) for n, v in f.items() if n in keep}
+    except Exception:                                   # logging must never fail a request
+        feats = {}
+    log.prediction({"request_id": out.request_id, "k": out.k, "model": out.model, "run_id": out.run_id,
+                    "model_version": out.model_version, "score": out.score, "probability": out.probability,
+                    "buyer": out.buyer, "latency_ms": out.latency_ms, "features": feats})
+
+
+def _score_one(k: int, model: str | None, events_in: list[Event], explain: bool = False) -> ScoreResponse:
+    p, name, version = _pick(k, model)
+    if len(events_in) < k:
+        raise HTTPException(422, f"Need at least K={k} events, got {len(events_in)}.")
+    events = _events_frame(events_in)
+    start = time.perf_counter()
+    try:
+        s = p.predict(events, models=[name])[0]
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    out = ScoreResponse(k=k, request_id=uuid.uuid4().hex, model_version=version, **_to_score(s).model_dump())
+    if explain:
+        c = p.contributions(events)
+        out.explanation = None if c is None else c.to_dicts()
+    out.latency_ms = round((time.perf_counter() - start) * 1000, 3)
+    _log(p, events, out)
+    return out
+
+
 # --------------------------------------------------------------------------- app
 app = FastAPI(
     title="Purchase Intent Engine",
@@ -149,53 +270,88 @@ app = FastAPI(
 )
 
 
+@app.middleware("http")
+async def _observe(request: Request, call_next):
+    start = time.perf_counter()
+    status = 500
+    try:
+        response = await call_next(request)
+        status = response.status_code
+        return response
+    finally:
+        route = request.scope.get("route")
+        prom.request(getattr(route, "path", "unmatched"), status, time.perf_counter() - start)
+
+
 @app.get("/health")
 def health() -> dict[str, Any]:
     cfg = config()
-    return {"status": "ok", "version": VERSION, "mode": cfg["data"]["mode"], "ks": available_ks(cfg)}
+    reg = Registry(cfg)
+    serving = {str(k): {"model": v["model"], "version": v["version"]}
+               for k in reg.ks() if (v := reg.champion(k)) is not None}
+    return {"status": "ok", "version": VERSION, "mode": cfg["data"]["mode"], "ks": available_ks(cfg),
+            "champions": serving}
 
 
-@app.get("/models")
+@app.get("/metrics", include_in_schema=False)
+def metrics() -> Response:
+    body, ctype = prom.exposition()
+    return Response(body, media_type=ctype)
+
+
+@app.get("/models", dependencies=[Depends(require_key)])
 def models(k: int = Query(5, description="Clicks seen before scoring")) -> dict[str, Any]:
     p = _check_k(k)
     return {
         "k": k,
         "recommended": recommended_model(k),
+        "champion": Registry(config()).champion(k),
         "models": [{"model": lm.name, "threshold": float(lm.model.threshold), "run_id": lm.run_id}
                    for lm in p.loaded.values()],
     }
 
 
-def _score(req: ScoreRequest) -> tuple[SessionPredictor, pl.DataFrame]:
+@app.post("/score", response_model=ScoreResponse, response_model_exclude_none=True,
+          dependencies=[Depends(require_key)])
+def score(req: ScoreRequest) -> ScoreResponse:
+    return _score_one(req.k, req.model, req.events, req.explain)
+
+
+@app.post("/score/all", response_model=list[Score], dependencies=[Depends(require_key)])
+def score_all(req: ScoreRequest) -> list[Score]:
     p = _check_k(req.k)
     if len(req.events) < req.k:
         raise HTTPException(422, f"Need at least K={req.k} events, got {len(req.events)}.")
-    return p, _events_frame(req.events)
-
-
-@app.post("/score", response_model=ScoreResponse, response_model_exclude_none=True)
-def score(req: ScoreRequest) -> ScoreResponse:
-    p, events = _score(req)
-    name = req.model or recommended_model(req.k) or p.models[-1]
-    if name not in p.loaded:
-        raise HTTPException(404, f"Model {name!r} not available at K={req.k}; available: {p.models}")
-    start = time.perf_counter()
     try:
-        s = p.predict(events, models=[name])[0]
+        return [_to_score(s) for s in p.predict(_events_frame(req.events))]
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
-    out = ScoreResponse(k=req.k, **_to_score(s).model_dump())
-    if req.explain:
-        c = p.contributions(events)
-        out.explanation = None if c is None else c.to_dicts()
-    out.latency_ms = round((time.perf_counter() - start) * 1000, 3)
+
+
+@app.post("/score/batch", response_model=list[BatchItem], response_model_exclude_none=True,
+          dependencies=[Depends(require_key)])
+def score_batch(req: BatchRequest) -> list[BatchItem]:
+    _pick(req.k, req.model)                       # fail fast on an unknown K or model
+    out = []
+    for v in req.visits:
+        try:
+            out.append(BatchItem(visit_id=v.visit_id, result=_score_one(req.k, req.model, v.events)))
+        except HTTPException as exc:
+            out.append(BatchItem(visit_id=v.visit_id, error=str(exc.detail)))
     return out
 
 
-@app.post("/score/all", response_model=list[Score])
-def score_all(req: ScoreRequest) -> list[Score]:
-    p, events = _score(req)
-    try:
-        return [_to_score(s) for s in p.predict(events)]
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
+@app.post("/feedback", dependencies=[Depends(require_key)])
+def feedback(fb: Feedback) -> dict[str, Any]:
+    log = prediction_log()
+    if log is None:
+        raise HTTPException(409, "The prediction log is off (PIE_PREDICTION_LOG=0); feedback is not stored.")
+    log.feedback(fb.request_id, fb.purchased)
+    prom.feedback(fb.purchased)
+    return {"stored": True}
+
+
+@app.post("/admin/reload", dependencies=[Depends(require_key)])
+def admin_reload() -> dict[str, Any]:
+    reload()
+    return health()

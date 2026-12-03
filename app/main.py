@@ -91,6 +91,7 @@ pages = {
         st.Page("views/predict.py", title="Live scoring", icon=":material/bolt:"),
         st.Page("views/planner.py", title="Campaign planner", icon=":material/campaign:"),
         st.Page("views/monitoring.py", title="Monitoring", icon=":material/monitor_heart:"),
+        st.Page("views/mlops.py", title="MLOps", icon=":material/deployed_code:"),
     ],
     "AI": [
         st.Page("views/assistant.py", title="Analyst assistant", icon=":material/forum:"),

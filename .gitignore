@@ -22,3 +22,14 @@ results/full100/pipeline.log
 data/synthetic_try/
 results/synthetic_try/
 dist/
+
+# MLOps runtime state (scripts/mlops.py, the API): logs, MLflow store, reports. The registry and
+# the drift reference profiles (results/mlops/registry_*.json, results/mlops/reference/) are kept.
+results/mlops/prediction_log/
+results/mlops/monitor/
+results/mlops/mlflow.db
+results/mlops/mlartifacts/
+results/mlops/alerts.jsonl
+results/mlops/retrain_log.jsonl
+results/mlops/challenger_runs.csv
+mlruns/

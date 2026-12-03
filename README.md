@@ -13,12 +13,16 @@ regression, random forest, LightGBM, MLP, TabNet and a GRU over the raw event se
 The study is packaged as a product, the **Purchase Intent Engine**:
 
 - a dashboard with shop analytics, the two teams' models, live scoring, a campaign planner and monitoring;
-- a REST API (`POST /score`) and a Docker image;
+- a REST API (`POST /score`, batch scoring, feedback, API keys, Prometheus metrics) and a Docker image;
+- an MLOps layer: MLflow tracking and model registry, prediction logging, live drift and accuracy
+  monitoring, champion/challenger retraining with rollback, and a Docker stack with MLflow,
+  Prometheus and Grafana ([docs/mlops.md](docs/mlops.md));
 - model and data cards generated from the results;
-- CI on every push.
+- CI on every push, and the serving image published on `main`.
 
-Experiments are logged to plain files under `results/` (no MLflow). The fuller MLOps
-blueprint is kept in [docs/archive/blueprint_with_mlops.md](docs/archive/blueprint_with_mlops.md).
+The research scripts log experiments to plain files under `results/`; `scripts/mlops.py sync`
+mirrors them into MLflow. The MLOps layer (`src/mlops`) is kept apart from the study: the
+research scripts never import it, so the reported results do not depend on it.
 
 ---
 
@@ -354,6 +358,7 @@ paired bootstrap tests and Holm correction, and shown on the dashboard page **Ad
 | 18 | Which model earns the most? | Every model drives the same discount campaign; cutoff chosen on half the test visits, profit measured on the other half, paired bootstrap + Holm, discount x uplift sensitivity (shown on **Campaign planner**) | `business_value`, `business_value_tests`, `business_value_sensitivity` |
 | 19 | Does the model work, and treat visits, alike across groups? | Segment (fairness) analysis by category, price, cart, time of day, weekday/weekend and new/returning user: PR-AUC lift, calibration gap, flag rate, TPR/FPR at one global cutoff; GRU vs RF per segment (Holm) | `segment_metrics`, `segment_disparity`, `segment_tests` |
 | 20 | Does a tool-using agent beat plain RAG? | Local LLM agent (Ollama function calling) with six tools: docs search, table reading, model comparison, live session scoring, campaign valuation; scored against RAG on standard and tool-needing questions (shown on **Analyst assistant**) | `agent_eval_summary`, `agent_eval_answers` |
+| 25 | Can a large language model predict purchases? | Llama 3.1 8B and Qwen3 14B read the first K clicks as text (zero- and few-shot); score = P("yes") from token log-probabilities; compared with all trained models on the same 10,000 random test visits (paired bootstrap + Holm) and on latency | `llm_scoring`, `llm_scoring_tests`, `llm_scoring_summary` |
 
 ```bash
 .venv/bin/python scripts/12_conformal_stacking.py --mode full --set data.session_sample_fraction=0.1
@@ -381,6 +386,9 @@ paired bootstrap tests and Holm correction, and shown on the dashboard page **Ad
 ```
 ```bash
 .venv/bin/python scripts/20_agent_eval.py --mode full --set data.session_sample_fraction=0.1 --models llama3.1:8b qwen3:14b
+```
+```bash
+.venv/bin/python scripts/25_llm_scoring.py --mode full --set data.session_sample_fraction=0.1 > results/runs/llm_scoring.log
 ```
 
 Step 14 adds the text embeddings only when `ollama pull nomic-embed-text` has been run. Step 17 reads user history from the full
@@ -440,6 +448,14 @@ Interactive docs: <http://localhost:8000/docs>. `PIE_MODE` picks the dataset (de
 | `GET /models?k=5` | Models, thresholds and the recommended engine model |
 | `POST /score` | One visit's first K events → calibrated purchase probability, raw score, buyer yes/no, intent, action, latency; `explain: true` adds LightGBM contributions |
 | `POST /score/all` | The same from every model |
+| `POST /score/batch` | Up to 1,000 visits in one call |
+| `POST /feedback` | `{request_id, purchased}`: the visit's outcome, for live accuracy |
+| `GET /metrics` | Prometheus metrics: traffic, latency, score distribution, serving version |
+| `POST /admin/reload` | Pick up a newly promoted model |
+
+Without `model`, `/score` uses the registered champion (`scripts/mlops.py register`), else the
+recommended model. Set `PIE_API_KEYS=key1,key2` to require an `X-API-Key` header. Every scored
+visit is logged with its features for drift monitoring (`PIE_PREDICTION_LOG=0` turns it off).
 
 ```bash
 curl -s localhost:8000/score -H 'content-type: application/json' -d '{"k": 3, "events": [
@@ -454,7 +470,29 @@ Both services in containers (results and data are mounted, not copied into the i
 docker compose up --build
 ```
 
-API on <http://localhost:8000>, dashboard on <http://localhost:8501>.
+API on <http://localhost:8000>, dashboard on <http://localhost:8501>. Add the MLOps services
+(MLflow on :5000, Prometheus on :9090, Grafana on :3000, an hourly monitor that retrains on an alert):
+
+```bash
+docker compose --profile mlops up --build
+```
+
+## MLOps
+
+Details in [docs/mlops.md](docs/mlops.md). The loop, from the project root:
+
+```bash
+.venv/bin/python scripts/mlops.py register            # recommended study model -> champion v1 per K
+.venv/bin/python scripts/mlops.py simulate --k 5      # replay test-period visits through the API, with outcomes
+.venv/bin/python scripts/mlops.py monitor --k 5       # drift (PSI) + live PR-AUC; exit code 3 on an alert
+.venv/bin/python scripts/mlops.py retrain --k 5       # challenger on newer data; promoted only if not worse
+.venv/bin/python scripts/mlops.py rollback --k 5      # back to the previous champion
+.venv/bin/python scripts/mlops.py sync                # mirror every run into MLflow
+.venv/bin/mlflow ui --backend-store-uri sqlite:///results/mlops/mlflow.db
+```
+
+The dashboard's **Engine → MLOps** page shows the serving version, live traffic, drift, alerts,
+the registry and the last retraining decision.
 
 ## Online demo
 
@@ -519,4 +557,5 @@ tests and a Docker build on every push (`.github/workflows/ci.yml`).
 - [docs/research_blueprint.md](docs/research_blueprint.md): research questions, hypotheses, models, leakage rules, evaluation.
 - [docs/proposals_analysis.md](docs/proposals_analysis.md): how the two individual proposals were merged.
 - [docs/literature_review.md](docs/literature_review.md): literature review (in progress).
-- [docs/archive/blueprint_with_mlops.md](docs/archive/blueprint_with_mlops.md): the Phase 2 production / MLOps plan, kept for later.
+- [docs/mlops.md](docs/mlops.md): the production layer: registry, MLflow, monitoring, retraining, deployment.
+- [docs/archive/blueprint_with_mlops.md](docs/archive/blueprint_with_mlops.md): the original MLOps blueprint (now built: see docs/mlops.md).

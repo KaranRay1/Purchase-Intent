@@ -135,3 +135,38 @@ def test_segments_script(trained):  # noqa: F811
     m = s.csv("segment_metrics")
     assert {"category", "price", "cart"} <= set(m["dimension"].to_list())
     assert s.csv("segment_disparity").height > 0
+
+
+def test_llm_scoring_script(trained, monkeypatch):  # noqa: F811
+    """Step 25 end to end with a fake Ollama: P(yes) is high when the visit text has a cart event."""
+    import json
+    import math
+
+    import httpx
+
+    from src.llm import scorer as sc
+    from src.llm.providers import OllamaProvider
+
+    def handler(request):
+        text = json.loads(request.content)["messages"][-1]["content"].split("\n\n")[0]
+        p = 0.7 if ". cart:" in text else 0.1
+        top = [{"token": "yes", "logprob": math.log(p)}, {"token": "no", "logprob": math.log(1 - p)}]
+        return httpx.Response(200, json={"message": {"content": "no"},
+                                         "logprobs": [{"token": "no", "logprob": 0, "top_logprobs": top}]})
+
+    real_client = httpx.Client
+    monkeypatch.setattr(OllamaProvider, "models", lambda self: ["fake:1b"])
+    monkeypatch.setattr(sc.httpx, "Client", lambda **kw: real_client(transport=httpx.MockTransport(handler)))
+    _run("25_llm_scoring.py", trained, ["--llms", "fake:1b", "missing:7b", "--n-test", "150", "--n-val", "60",
+                                        "--shots", "2", "--latency-n", "3", "--set", "evaluation.bootstrap.n_resamples=20"])
+    s = ResultStore(trained)
+    t = s.csv("llm_scoring")
+    assert {"fake:1b · zero-shot", "fake:1b · few-shot", "gru", "rule_based"} <= set(t["model"].to_list())
+    llm = t.filter(pl.col("family") == "LLM")
+    assert (llm["invalid_share"] == 0).all() and (llm["n"] == llm["n"][0]).all()
+    assert llm["latency_p95_ms"].is_not_null().all()
+    tests = s.csv("llm_scoring_tests")
+    assert "gru" in set(tests["vs"]) and tests.height == 2 * tests["vs"].n_unique()  # random forest absent in synthetic
+    assert tests["p_holm"].is_not_null().all()
+    summary = s.json("llm_scoring_summary")
+    assert summary["llms"] == ["fake:1b"] and sum(summary["few_shot_labels"]) == 1

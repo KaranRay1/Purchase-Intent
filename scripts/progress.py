@@ -1,4 +1,4 @@
-"""Show how far the long experiment runs (steps 11, 14-20) have got.
+"""Show how far the long experiment runs (steps 11, 14-20, 25) have got.
 
 Reads the log files in ``results/runs/`` and the list of running processes; it changes
 nothing, so it is safe to run at any time, as often as you like.
@@ -24,6 +24,7 @@ RUNS = ROOT / "results" / "runs"
 
 # step, script, log, what it does
 STEPS = [
+    ("25", "25_llm_scoring.py", "llm_scoring.log", "LLMs as purchase predictors (Llama, Qwen; zero/few-shot)"),
     ("20", "20_agent_eval.py", "agent_eval.log", "Agent vs RAG evaluation (Llama, Qwen)"),
     ("19", "19_segments.py", "segments.log", "Segment (fairness) analysis"),
     ("18", "18_business_value.py", "business_value.log", "Profit of every model (discount campaign)"),
@@ -105,6 +106,12 @@ def show() -> None:
             frac, detail = transformer(log, st == "running")
         elif step == "15":
             frac, detail = tuning(log, st == "running")
+        elif step == "25":
+            frac, detail = stages(log, 6, "stages (texts, 2 models x zero/few-shot, trained models)")
+            last = re.findall(r"(\d[\d,]*)/(\d[\d,]*)\n", log)
+            if last and st == "running":
+                done, total = (int(x.replace(",", "")) for x in last[-1])
+                detail += f" · {done:,}/{total:,} visits in this stage"
         elif step == "20":
             frac, detail = stages(log, 8, "stages (2 models x RAG/agent x standard/tool)")
         elif step == "19":

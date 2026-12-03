@@ -1,12 +1,22 @@
-# Purchase Intent Engine: REST API on :8000 (docs at /docs) and dashboard on :8501.
-#   docker compose up --build
-# Needs trained runs in ./results (scripts 01-06); PIE_MODE picks the dataset.
+# Purchase Intent Engine.
+#
+#   docker compose up --build                     REST API on :8000 (docs at /docs) + dashboard on :8501
+#   docker compose --profile mlops up --build     + MLflow :5000, Prometheus :9090, Grafana :3000, hourly monitor
+#
+# Needs trained runs in ./results (scripts 01-03) or the demo bundle in results/demo.
+# PIE_MODE picks the dataset; PIE_API_KEYS (comma-separated) turns on API-key auth.
+# Register the serving models once: python scripts/mlops.py register (or the same inside the api container).
+
+x-engine-env: &engine-env
+  PIE_MODE: ${PIE_MODE:-full}
+  PIE_API_KEYS: ${PIE_API_KEYS:-}
+  MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-}
+
 services:
   api:
     build: .
     image: purchase-intent-engine:latest
-    environment:
-      PIE_MODE: ${PIE_MODE:-full}
+    environment: *engine-env
     ports: ["8000:8000"]
     volumes:
       - ./results:/app/results
@@ -21,9 +31,74 @@ services:
   dashboard:
     image: purchase-intent-engine:latest
     depends_on: [api]
+    environment: *engine-env
     command: ["streamlit", "run", "app/main.py", "--server.port", "8501", "--server.address", "0.0.0.0"]
     ports: ["8501:8501"]
     volumes:
       - ./results:/app/results
       - ./data:/app/data
     restart: unless-stopped
+
+  # ------------------------------------------------------------------ MLOps profile
+  mlflow:
+    profiles: [mlops]
+    build:
+      context: deploy
+      dockerfile_inline: |
+        FROM python:3.12-slim
+        RUN pip install --no-cache-dir "mlflow>=3.1,<4"
+    image: purchase-intent-mlflow:latest
+    command: >
+      mlflow server --host 0.0.0.0 --port 5000
+      --backend-store-uri sqlite:////mlflow/mlflow.db
+      --artifacts-destination /mlflow/artifacts
+      --allowed-hosts mlflow,mlflow:5000,localhost,localhost:5000,127.0.0.1,127.0.0.1:5000
+    ports: ["5000:5000"]
+    volumes: [mlflow:/mlflow]
+    restart: unless-stopped
+
+  monitor:
+    profiles: [mlops]
+    image: purchase-intent-engine:latest
+    depends_on: [api, mlflow]
+    environment:
+      <<: *engine-env
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+    # Drift + live accuracy every hour; on an alert, train a challenger and promote it if it is not worse.
+    # Retraining needs data/processed (scripts 01-02); without it the check still runs and reports.
+    command: ["python", "scripts/mlops.py", "monitor", "--mode", "${PIE_MODE:-full}", "--every", "3600", "--mlflow"]
+    volumes:
+      - ./results:/app/results
+      - ./data:/app/data:ro
+    restart: unless-stopped
+
+  prometheus:
+    profiles: [mlops]
+    image: prom/prometheus:v3.5.0
+    depends_on: [api]
+    volumes:
+      - ./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus:/prometheus
+    ports: ["9090:9090"]
+    restart: unless-stopped
+
+  grafana:
+    profiles: [mlops]
+    image: grafana/grafana:12.1.0
+    depends_on: [prometheus]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/purchase-intent.json
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana:/var/lib/grafana
+    ports: ["3000:3000"]
+    restart: unless-stopped
+
+volumes:
+  mlflow:
+  prometheus:
+  grafana:

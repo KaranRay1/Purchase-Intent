@@ -380,6 +380,23 @@ def fig_business_agent(s: ResultStore, f: Facts) -> None:
                       f"{r['accuracy']:.3f} / {r['abstention']:.3f} / {r['numeric_grounding']:.3f}", "rag_answer_summary")
 
 
+def llm_scoring(s: ResultStore, f: Facts) -> None:
+    """Facts for step 25: LLMs as purchase predictors, on the same test visits as the trained models."""
+    t, tests, info = s.csv("llm_scoring"), s.csv("llm_scoring_tests"), s.json("llm_scoring_summary") or {}
+    if t is None:
+        return
+    f.section(f"LLMs as purchase predictors (K={info.get('k', 5)}, {info.get('n_test', t['n'][0]):,} random test visits)")
+    for r in t.sort("pr_auc", descending=True).iter_rows(named=True):
+        lat = "" if r["latency_p95_ms"] is None else f" / p95 {r['latency_p95_ms']:.3g} ms"
+        f.add(f"{LABEL.get(r['model'], r['model'])} ({r['family']}): PR-AUC [CI] / lift{' / latency' if lat else ''}",
+              f"{r['pr_auc']:.4f} [{r['pr_auc_lower']:.4f}, {r['pr_auc_upper']:.4f}] / {r['pr_auc_lift']:.2f}{lat}",
+              "llm_scoring")
+    if tests is not None:
+        for r in tests.filter(pl.col("vs").is_in(["gru", "rule_based"])).iter_rows(named=True):
+            f.add(f"{r['llm']} minus {LABEL.get(r['vs'], r['vs'])} [CI], Holm p",
+                  f"{r['diff']:+.4f} [{r['lower']:+.4f}, {r['upper']:+.4f}], {r['p_holm']:.3f}", "llm_scoring_tests")
+
+
 def data_and_robustness(s: ResultStore, f: Facts) -> None:
     ds = s.json("data_summary") or {}
     cl, sz, sp = ds.get("cleaning", {}), ds.get("sessionize", {}), ds.get("splits", {})
@@ -519,6 +536,7 @@ def main(argv: list[str] | None = None) -> None:
         fig_extensions(s, f)
         fig_segments(s, f)
         fig_business_agent(s, f)
+        llm_scoring(s, f)
         f.write(cfg["data"]["mode"])
     with stage("Manual error-analysis worksheet (K=5, GRU vs random forest)"):
         n = error_sheet(cfg)

@@ -3,6 +3,7 @@
 > Kept aside on purpose. Not used in the current research build.
 > The active blueprint is `docs/research_blueprint.md`.
 > Reuse this file later when adding MLflow tracking / deployment for large scale.
+> **Update (Dec 2026):** built as the separate MLOps layer, see `docs/mlops.md` and `src/mlops/`.
 
 ---
 

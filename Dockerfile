@@ -1,5 +1,6 @@
-# Purchase Intent Engine: one image for the REST API and the dashboard.
-#   docker compose up --build        (see docker-compose.yml)
+# Purchase Intent Engine: one image for the REST API, the dashboard and the MLOps monitor.
+#   docker compose up --build                  (see docker-compose.yml)
+#   docker compose --profile mlops up --build  (+ MLflow, Prometheus, Grafana, monitor)
 # Trained runs and tables are mounted from ./results and ./data, not baked in.
 FROM python:3.12-slim
 
@@ -15,6 +16,7 @@ RUN pip install --index-url https://download.pytorch.org/whl/cpu "torch>=2.2" \
 
 COPY config ./config
 COPY src ./src
+COPY scripts ./scripts
 COPY app ./app
 COPY .streamlit ./.streamlit
 

@@ -2,7 +2,7 @@
 # Experiment configuration — REES46 purchase-intention research (coursework)
 # Single source of truth for every script. Each run saves a copy of this file
 # to results/runs/<run_id>/config_snapshot.yaml for reproducibility.
-# No MLOps settings here by design (see docs/archive/blueprint_with_mlops.md).
+# The research scripts ignore the `mlops` section at the end; only src/mlops and the API use it.
 # =============================================================================
 
 project:
@@ -351,3 +351,27 @@ logging:
   save_models: true
   figure_format: png
   figure_dpi: 300
+
+# -----------------------------------------------------------------------------
+# MLOps (production layer: src/mlops, scripts/mlops.py, the API). The research
+# scripts above never read this section, so the study results do not depend on it.
+# -----------------------------------------------------------------------------
+mlops:
+  # MLflow server or store. null = sqlite file results/mlops/mlflow.db; the environment
+  # variable MLFLOW_TRACKING_URI (e.g. http://mlflow:5000 in docker compose) wins over both.
+  tracking_uri: null
+  experiment_prefix: rees46            # MLflow experiments are named <prefix>/<experiment>
+  registered_model_prefix: purchase-intent   # one registered model per K: purchase-intent-k5
+  prediction_log: true                 # API writes every scored visit to results/mlops/prediction_log
+  monitor:
+    window_days: 7                     # live traffic window checked by `mlops.py monitor`
+    min_requests: 200                  # fewer scored visits: drift is not judged
+    min_buyers: 30                     # fewer visits with a known purchase: accuracy is not judged
+    psi_warn: 0.10                     # PSI rule of thumb: <0.10 stable, 0.10-0.25 moderate, >0.25 major
+    psi_alert: 0.25
+    max_pr_auc_drop: 0.15              # alert when live PR-AUC < (1 - this) x the champion's test PR-AUC
+  retrain:
+    model: lightgbm                    # challenger model (tabular models only)
+    val_fraction: 0.15                 # newest share of the training data used for early stopping and the threshold
+    min_gain: 0.0                      # promote when PR-AUC gain >= min_gain ...
+    max_loss: 0.005                    # ... and the 95 % CI lower bound of the gain > -max_loss (non-inferior)

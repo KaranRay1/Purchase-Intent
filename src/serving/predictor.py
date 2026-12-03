@@ -129,10 +129,17 @@ class SessionPredictor:
         cfg: loaded config; ``data.mode`` selects which trained runs to use.
         k: prefix length the models were trained for.
         models: subset to load (default: every model with a saved run).
+        run_ids: ``{model: run_id}`` to load exactly these run folders instead (e.g. the
+            registered champion, which may come from a retraining run; see ``src.mlops``).
     """
 
-    def __init__(self, cfg: Mapping[str, Any], k: int, models: Sequence[str] | None = None) -> None:
+    def __init__(self, cfg: Mapping[str, Any], k: int, models: Sequence[str] | None = None,
+                 run_ids: Mapping[str, str] | None = None) -> None:
         self.cfg, self.k = cfg, int(k)
+        if run_ids:
+            runs_dir = resolve_path(cfg, "runs_dir")
+            self.loaded = {name: _load(runs_dir / rid, name, rid) for name, rid in run_ids.items()}
+            return
         runs = available_runs(cfg)
         if runs.height == 0:
             raise FileNotFoundError(
