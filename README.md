@@ -1,6 +1,6 @@
 # Real-Time Session-Based E-Commerce Purchase Intention Prediction
 
-[![CI](https://github.com/KaranRay1/rees46-purchase-intention/actions/workflows/ci.yml/badge.svg)](https://github.com/KaranRay1/rees46-purchase-intention/actions/workflows/ci.yml)
+[![CI](https://github.com/KaranRay1/Purchase-Intent/actions/workflows/ci.yml/badge.svg)](https://github.com/KaranRay1/Purchase-Intent/actions/workflows/ci.yml)
 
 **A comparative analysis of tabular machine learning and deep neural architectures on REES46.**
 

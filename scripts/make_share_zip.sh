@@ -6,11 +6,11 @@
 # (data/), the virtual environment, training run folders (results/runs/), caches and
 # local settings. The dashboard runs from the small demo bundle in results/demo/.
 #
-# Usage:  bash scripts/make_share_zip.sh            -> dist/rees46-purchase-intention-<date>.zip
+# Usage:  bash scripts/make_share_zip.sh            -> dist/Purchase-Intent-<date>.zip
 # Re-run it after adding the report and presentation.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-NAME=rees46-purchase-intention
+NAME=Purchase-Intent
 OUT="dist/$NAME-$(date +%Y%m%d).zip"
 mkdir -p dist
 rm -f "$OUT"
