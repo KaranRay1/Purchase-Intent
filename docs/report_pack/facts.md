@@ -208,3 +208,25 @@ Every number below is read from `results/tables/*_full.*` by `scripts/21_report_
 - Retrieval hybrid recall@5 / MRR@10: **0.917 / 0.744**  ·  `rag_retrieval`
 - RAG step 11 ollama:llama3.1:8b: accuracy / abstention / grounding: **0.900 / 1.000 / 0.968**  ·  `rag_answer_summary`
 - RAG step 11 ollama:qwen3:14b: accuracy / abstention / grounding: **0.933 / 1.000 / 0.984**  ·  `rag_answer_summary`
+
+## LLMs as purchase predictors (K=5, 10,000 random test visits)
+
+- Random forest (ML): PR-AUC [CI] / lift / latency: **0.3375 [0.3077, 0.3698] / 3.45 / p95 5.41 ms**  ·  `llm_scoring`
+- GRU (DL): PR-AUC [CI] / lift / latency: **0.3369 [0.3076, 0.3692] / 3.45 / p95 0.0875 ms**  ·  `llm_scoring`
+- MLP (DL): PR-AUC [CI] / lift / latency: **0.3351 [0.3056, 0.3685] / 3.43 / p95 0.0796 ms**  ·  `llm_scoring`
+- TabNet (DL): PR-AUC [CI] / lift / latency: **0.3329 [0.3043, 0.3684] / 3.40 / p95 0.944 ms**  ·  `llm_scoring`
+- LightGBM (ML): PR-AUC [CI] / lift / latency: **0.3328 [0.3040, 0.3648] / 3.40 / p95 0.158 ms**  ·  `llm_scoring`
+- Logistic reg. (ML): PR-AUC [CI] / lift / latency: **0.3200 [0.2920, 0.3533] / 3.27 / p95 0.0316 ms**  ·  `llm_scoring`
+- qwen3:14b · few-shot (LLM): PR-AUC [CI] / lift / latency: **0.2940 [0.2673, 0.3249] / 3.01 / p95 460 ms**  ·  `llm_scoring`
+- llama3.1:8b · few-shot (LLM): PR-AUC [CI] / lift / latency: **0.2727 [0.2466, 0.3016] / 2.79 / p95 230 ms**  ·  `llm_scoring`
+- llama3.1:8b · zero-shot (LLM): PR-AUC [CI] / lift / latency: **0.2304 [0.2067, 0.2579] / 2.36 / p95 231 ms**  ·  `llm_scoring`
+- Rule baseline (baseline): PR-AUC [CI] / lift / latency: **0.2140 [0.1959, 0.2335] / 2.19 / p95 0.000834 ms**  ·  `llm_scoring`
+- qwen3:14b · zero-shot (LLM): PR-AUC [CI] / lift / latency: **0.2110 [0.1894, 0.2378] / 2.16 / p95 578 ms**  ·  `llm_scoring`
+- llama3.1:8b · zero-shot minus GRU [CI], Holm p: **-0.1066 [-0.1301, -0.0830], 0.000**  ·  `llm_scoring_tests`
+- llama3.1:8b · zero-shot minus Rule baseline [CI], Holm p: **+0.0164 [-0.0007, +0.0360], 0.108**  ·  `llm_scoring_tests`
+- llama3.1:8b · few-shot minus GRU [CI], Holm p: **-0.0642 [-0.0859, -0.0405], 0.000**  ·  `llm_scoring_tests`
+- llama3.1:8b · few-shot minus Rule baseline [CI], Holm p: **+0.0587 [+0.0437, +0.0773], 0.000**  ·  `llm_scoring_tests`
+- qwen3:14b · zero-shot minus GRU [CI], Holm p: **-0.1259 [-0.1499, -0.1006], 0.000**  ·  `llm_scoring_tests`
+- qwen3:14b · zero-shot minus Rule baseline [CI], Holm p: **-0.0030 [-0.0214, +0.0189], 0.832**  ·  `llm_scoring_tests`
+- qwen3:14b · few-shot minus GRU [CI], Holm p: **-0.0429 [-0.0627, -0.0210], 0.000**  ·  `llm_scoring_tests`
+- qwen3:14b · few-shot minus Rule baseline [CI], Holm p: **+0.0800 [+0.0626, +0.0990], 0.000**  ·  `llm_scoring_tests`

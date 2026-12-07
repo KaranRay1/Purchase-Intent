@@ -1,0 +1,26 @@
+{
+  "k": 5,
+  "n_test": 10000,
+  "n_val": 2000,
+  "test_buyer_rate": 0.0978,
+  "seed": 42,
+  "llms": [
+    "llama3.1:8b",
+    "qwen3:14b"
+  ],
+  "prompts": [
+    "zero",
+    "few"
+  ],
+  "shots": 4,
+  "few_shot_labels": [
+    1,
+    0,
+    0,
+    1
+  ],
+  "system_prompt": "You are an analyst for a large multi-category online marketplace (electronics, appliances, computers, apparel, furniture, kids' goods and more). You predict, from the first clicks of a visit, whether the visit will end with a purchase. About 1 in 10 such visits does.",
+  "example_visit": "Visit started on a Sunday at 16:30 UTC.\n1. view: uncategorised product, philips, $52.00\n2. view: uncategorised product, motorola, $43.73 (+122 s)\n3. view: uncategorised product, motorola, $43.73 (+65 s)\n4. view: uncategorised product, motorola, $43.73 (+27 s)\n5. view: uncategorised product, motorola, $50.71 (+15 s)",
+  "latency_n": 100,
+  "note": "LLM latency measured one request at a time on this machine (Ollama, Apple GPU); trained-model latency from rq4_efficiency (CPU, 1 thread, batch 1)."
+}
